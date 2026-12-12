@@ -14,6 +14,8 @@ So Python 3 runs *outside* Max; the .ms only needs MAXScript features available 
 3. Section 0: leave `python` or browse to python.exe, press **Install UnityPy**, then **Test**.
 
 ## Use
+The importer is a floater: sections are collapsible and the window can be resized and scrolled.
+
 Add the model bundle (e.g. `pm0001_00_00.unity3d`). Dependency bundles (meshes/textures) are found by
 file name next to the model or in the *Dependency folder*. Press **IMPORT**.
 
@@ -25,13 +27,17 @@ split object by **none / material / triangle set**, Bones or Point helpers, scal
 
 **Root + UV-animation nodes as bones** (section 2): the root node and the `CusAnimMat_*` UV-scroll nodes are created as bones like the rest of the skeleton instead of a Dummy / Point helpers (needs *Skeleton* ticked).
 
+**Yellow bones** (section 2): sets the wire colour of all bones / bone points to yellow (255, 255, 0).
+
+**Disable self-illumination** (section 4): materials get no self-illumination map (the emission texture is not assigned), so only the diffuse texture is used.
+
 ## Texture fixing (section 4)
 HOME stores the Body / Eye colour and emission textures as **half-width** images that the game mirrors at runtime.
 - **Fix half textures** bakes the mirroring into a normal image (originals are kept in `textures/original/`):
-  - `Body*`: `[ orig | flipped ]`. `Eye*_col` atlas: column 0 -> `[flip, orig]`, column 1 -> `[orig, flip]`. Width is doubled (e.g. 512x512 -> 1024x512, 256x512 -> 512x512); this is what the shader's U scale 2 + mirror wrap produced.
-  - The eye atlas is the mirrored strip rotated by one cell, so the **eye mesh UVs are shifted by U +0.25** (spinner **Eye UV shift (U)** in section 4, default 0.25, 0 disables).
+  - `Body*` (`_col`, `_emi`, `_lyc`): `[ orig | flipped ]`. `Eye*_col` atlas: column 0 -> `[flip, orig]`, column 1 -> `[orig, flip]`. Width is doubled (e.g. 512x512 -> 1024x512, 256x512 -> 512x512); this is what the shader's U scale 2 + mirror wrap produced.
+  - The eye atlas is the mirrored strip rotated by one cell, so the **eye mesh UVs can be shifted in U** (spinner **Eye UV shift (U)** in section 4, default 0 = off).
   - All bitmaps get U/V offset 0 and U tiling = shader scale/2 (2 -> 1). Set `"fix_uv": false` to leave tiling/offset alone.
-  - Which textures are touched is a regex on the texture name (`fix_tex_pattern`, default `(?:Body|Eye)[A-Za-z0-9]*_(?:col|emi)$`).
+  - Which textures are touched is a regex on the texture name (`fix_tex_pattern`, default `(?:Body[A-Za-z0-9]*_(?:col|emi|lyc)|Eye[A-Za-z0-9]*_(?:col|emi))$`).
 - **Merge eye layers** (always on when *Fix half textures* is ticked) bakes the iris (`_L1Col0Tex`, e.g. `Iris_lyc`) into the eye atlas: the shader tiles the iris once per atlas cell (mirrored for column 0), the eye colour texture goes over it, then the mirror fix is applied (offset 0). Writes `<name>_merged.png`; the eye materials then use that single bitmap.
 
 ## Bundle layout (reverse engineered)
