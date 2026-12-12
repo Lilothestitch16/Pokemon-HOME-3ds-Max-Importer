@@ -20,7 +20,11 @@
     global rolHOMEImp
     global homeJ, homeJB, homeJList, homeReadText, homeRunPy, homePickFiles
     global hI, hS, hM, homeMkBmp, homeSkin, homeSkinTry, homeNormals, homeNormalsTry, homeBuildScene
-    global rolHOMELog
+    global rolHOMELog, rolHOMEPy, rolHOMEBun, rolHOMEOpt, rolHOMETex, rolHOMEAnim, rolHOMEFloater
+    global homeBuildOpts, homePrepRun, homeRunConv, homeLastLog, homePyScript, homeRefreshList
+    global homeFiles = #(), homeClipNames = #(), homeRunDir = (getDir #temp) + "\\HOME_Importer_run\\"
+    global homeBoneYellow = false
+    try (closeRolloutFloater rolHOMEFloater) catch ()
     try (destroyDialog rolHOMEImp) catch ()
 
     -- ===================== small helpers =====================
@@ -309,6 +313,7 @@
                     o = Point cross:true box:false size:(nWid[i] * 2.0)
                 o.name = nName[i]
                 o.transform = nM[i]
+                if homeBoneYellow == true and nKind[i] == 1 do (try (o.wirecolor = (color 255 255 0)) catch ())
                 append nObj o
             )
             for i = 1 to nN do
@@ -603,234 +608,250 @@
         on btnClose pressed do destroyDialog rolHOMELog
     )
 
-    -- ===================== user interface =====================
-    rollout rolHOMEImp "Pokemon HOME .unity3d Importer" width:410
+    -- ===================== shared helpers (global so every rollout can call them) =====================
+    fn homeBuildOpts modeStr =
     (
-        local files = #()
-        local clipNames = #()
-        local runDir = (getDir #temp) + "\\HOME_Importer_run\\"
+        local clipSel = ""
+        if rolHOMEAnim.chkAnim.checked and rolHOMEAnim.ddClip.selection == 2 do clipSel = "*ALL*"
+        if rolHOMEAnim.chkAnim.checked and rolHOMEAnim.ddClip.selection > 2 do clipSel = homeClipNames[rolHOMEAnim.ddClip.selection - 2]
+        local deps = #()
+        if rolHOMEBun.edDep.text != "" do append deps rolHOMEBun.edDep.text
+        local splitStr = "none"
+        if rolHOMEOpt.ddSplit.selection == 2 do splitStr = "material"
+        if rolHOMEOpt.ddSplit.selection == 3 do splitStr = "submesh"
+        local o = "{"
+        o += "\"mode\":" + (homeJ modeStr) + ","
+        o += "\"out_dir\":" + (homeJ homeRunDir) + ","
+        o += "\"files\":" + (homeJList homeFiles) + ","
+        o += "\"dep_dirs\":" + (homeJList deps) + ","
+        o += "\"scale\":" + (rolHOMEOpt.spnScale.value as string) + ","
+        o += "\"import_meshes\":" + (homeJB rolHOMEOpt.chkMesh.checked) + ","
+        o += "\"import_skeleton\":" + (homeJB rolHOMEOpt.chkSkel.checked) + ","
+        o += "\"nodes_as_bones\":" + (homeJB rolHOMEOpt.chkNodeBones.checked) + ","
+        o += "\"import_skin\":" + (homeJB rolHOMEOpt.chkSkin.checked) + ","
+        o += "\"import_materials\":" + (homeJB rolHOMEOpt.chkMat.checked) + ","
+        o += "\"import_anims\":" + (homeJB rolHOMEAnim.chkAnim.checked) + ","
+        o += "\"anim_choice\":" + (homeJ clipSel) + ","
+        o += "\"uv_mode\":" + (if rolHOMEOpt.ddUV.selection == 2 then "\"merge\"" else "\"split\"") + ","
+        o += "\"split_mode\":" + (homeJ splitStr) + ","
+        o += "\"vcolors\":" + (homeJB rolHOMEOpt.chkVC.checked) + ","
+        o += "\"use_normals\":" + (homeJB (rolHOMEOpt.ddNrm.selection == 3)) + ","
+        o += "\"extract_textures\":" + (homeJB rolHOMETex.chkTex.checked) + ","
+        o += "\"tex_dir\":" + (homeJ rolHOMETex.edTex.text) + ","
+        o += "\"apply_st\":" + (homeJB rolHOMETex.chkST.checked) + ","
+        o += "\"all_textures\":" + (homeJB rolHOMETex.chkAllTex.checked) + ","
+        o += "\"no_self_illum\":" + (homeJB rolHOMETex.chkNoSI.checked) + ","
+        o += "\"fix_textures\":" + (homeJB rolHOMETex.chkFix.checked) + ","
+        o += "\"fix_eye_uv_shift\":" + (rolHOMETex.spnEyeU.value as string) + ","
+        o += "\"merge_eye_layers\":" + (homeJB rolHOMETex.chkMerge.checked) + ","
+        o += "\"tex_fmt\":" + (homeJ rolHOMETex.ddFmt.selected)
+        o += "}"
+        o
+    )
+    fn homePyScript = (HOMEImp_ScriptDir + "home_unity_convert.py")
+    fn homePrepRun =
+    (
+        makeDir homeRunDir all:true
+        for nm in #("done.txt", "log.txt", "scene.hsc", "clips.txt", "py.txt") do
+            if doesFileExist (homeRunDir + nm) do deleteFile (homeRunDir + nm)
+    )
+    -- writes options.json, runs the converter, returns true when it reported success
+    fn homeRunConv modeStr =
+    (
+        homePrepRun()
+        local fh = createFile (homeRunDir + "options.json")
+        format "%" (homeBuildOpts modeStr) to:fh
+        close fh
+        homeRunPy rolHOMEPy.edPy.text ("\"" + (homePyScript()) + "\" \"" + homeRunDir + "options.json\"") (homeRunDir + "py.txt")
+        local ok = false
+        if doesFileExist (homeRunDir + "done.txt") do ok = ((trimRight (homeReadText (homeRunDir + "done.txt"))) == "ok")
+        ok
+    )
+    fn homeLastLog =
+    (
+        local t = homeReadText (homeRunDir + "log.txt")
+        if t == "" do t = homeReadText (homeRunDir + "py.txt")
+        t
+    )
+    fn homeRefreshList = (rolHOMEBun.lbFiles.items = for f in homeFiles collect (filenameFromPath f))
 
-        group "0. Python 3 (outside Max, needs UnityPy)"
-        (
-            edittext edPy "" fieldWidth:260 across:3
-            button btnPy "..." width:28
-            button btnChk "Test" width:50
-            button btnInst "Install UnityPy" width:120 align:#left
-        )
-        group "1. Bundles"
-        (
-            listbox lbFiles "" height:6
-            button btnAdd "Add..." width:80 across:3
-            button btnRem "Remove" width:80
-            button btnClr "Clear" width:80
-            label lblDep "Dependency folder (mesh/texture bundles, optional):" align:#left
-            edittext edDep "" fieldWidth:300 across:2
-            button btnDep "..." width:30
-        )
-        group "2. Import"
-        (
-            checkbox chkMesh "Meshes" checked:true across:3
-            checkbox chkSkel "Skeleton" checked:true
-            checkbox chkSkin "Skin weights" checked:true
-            checkbox chkMat  "Materials" checked:true across:2
-            checkbox chkVC   "Vertex colors" checked:true
-            dropdownlist ddUV "UV layers:" items:#("Split - one map channel per layer", "Merge - one channel (layer per material)") width:260 align:#left
-            dropdownlist ddSplit "Split object by:" items:#("None (one object per mesh)", "Material", "Triangle set (submesh)") width:260 align:#left
-            dropdownlist ddNrm "Normals:" items:#("Auto-smooth by angle", "Mesh normals - split edges only (robust)", "Mesh normals - exact, Edit Normals modifier") width:300 align:#left selection:3
-            spinner spnSmooth "Auto-smooth angle (mode 1):" range:[0,180,45] type:#float fieldWidth:45 align:#left
-            dropdownlist ddBone "Bone display:" items:#("Max Bones", "Point helpers (axis tripod)") width:200 align:#left
-            checkbox chkNodeBones "Root + UV-animation nodes (CusAnimMat_*) as bones" checked:true
-        )
-        group "3. Scale"
-        (
-            spinner spnScale "Scale:" range:[0.0001,1000000,100.0] type:#float fieldWidth:70 align:#left
-            label lblScale "Unity unit = 1 m.  100 = cm,  1000 = mm,  39.37 = inches" align:#left
-        )
-        group "4. Textures"
-        (
-            checkbox chkTex "Extract textures to folder" checked:true
-            edittext edTex "" fieldWidth:300 across:2
-            button btnTex "..." width:30
-            checkbox chkAllTex "Extract every texture found in the loaded bundles" checked:true
-            dropdownlist ddFmt "Format:" items:#("png", "tga") width:100 align:#left
-            checkbox chkST "Apply Unity tiling/offset to bitmaps (shader-specific)" checked:false
-            checkbox chkFix "Fix half textures (bake mirroring: Body + Eye)" checked:false
-            checkbox chkMerge "Merge eye layers into one texture" checked:false
-            spinner spnEyeU "Eye UV shift (U):" range:[-4,4,0.25] type:#float scale:0.05 fieldWidth:60 align:#left
-            label lblEyeU "Used with Fix half textures; moves only the eye meshes' UVs (0 = off)" align:#left
-        )
-        group "5. Animation"
-        (
-            checkbox chkAnim "Import animation" checked:false
-            dropdownlist ddClip "Clip:" items:#("(press Scan)") width:300 align:#left
-            button btnScan "Scan clips in loaded bundles" width:200
-        )
-        button btnGo "IMPORT" width:390 height:34
-        edittext edLog "" height:110 readOnly:true width:390
 
-        fn buildOpts modeStr =
-        (
-            local clipSel = ""
-            if chkAnim.checked and ddClip.selection == 2 do clipSel = "*ALL*"
-            if chkAnim.checked and ddClip.selection > 2 do clipSel = clipNames[ddClip.selection - 2]
-            local deps = #()
-            if edDep.text != "" do append deps edDep.text
-            local splitStr = "none"
-            if ddSplit.selection == 2 do splitStr = "material"
-            if ddSplit.selection == 3 do splitStr = "submesh"
-            local o = "{"
-            o += "\"mode\":" + (homeJ modeStr) + ","
-            o += "\"out_dir\":" + (homeJ runDir) + ","
-            o += "\"files\":" + (homeJList files) + ","
-            o += "\"dep_dirs\":" + (homeJList deps) + ","
-            o += "\"scale\":" + (spnScale.value as string) + ","
-            o += "\"import_meshes\":" + (homeJB chkMesh.checked) + ","
-            o += "\"import_skeleton\":" + (homeJB chkSkel.checked) + ","
-            o += "\"nodes_as_bones\":" + (homeJB chkNodeBones.checked) + ","
-            o += "\"import_skin\":" + (homeJB chkSkin.checked) + ","
-            o += "\"import_materials\":" + (homeJB chkMat.checked) + ","
-            o += "\"import_anims\":" + (homeJB chkAnim.checked) + ","
-            o += "\"anim_choice\":" + (homeJ clipSel) + ","
-            o += "\"uv_mode\":" + (if ddUV.selection == 2 then "\"merge\"" else "\"split\"") + ","
-            o += "\"split_mode\":" + (homeJ splitStr) + ","
-            o += "\"vcolors\":" + (homeJB chkVC.checked) + ","
-            o += "\"use_normals\":" + (homeJB (ddNrm.selection == 3)) + ","
-            o += "\"extract_textures\":" + (homeJB chkTex.checked) + ","
-            o += "\"tex_dir\":" + (homeJ edTex.text) + ","
-            o += "\"apply_st\":" + (homeJB chkST.checked) + ","
-            o += "\"all_textures\":" + (homeJB chkAllTex.checked) + ","
-            o += "\"fix_textures\":" + (homeJB chkFix.checked) + ","
-            o += "\"fix_eye_uv_shift\":" + (spnEyeU.value as string) + ","
-            o += "\"merge_eye_layers\":" + (homeJB chkMerge.checked) + ","
-            o += "\"tex_fmt\":" + (homeJ ddFmt.selected)
-            o += "}"
-            o
-        )
-        fn pyScript = (HOMEImp_ScriptDir + "home_unity_convert.py")
-        fn prepRun =
-        (
-            makeDir runDir all:true
-            for nm in #("done.txt", "log.txt", "scene.hsc", "clips.txt", "py.txt") do
-                if doesFileExist (runDir + nm) do deleteFile (runDir + nm)
-        )
-        -- writes options.json, runs the converter, returns true when it reported success
-        fn runConverter modeStr =
-        (
-            prepRun()
-            local fh = createFile (runDir + "options.json")
-            format "%" (buildOpts modeStr) to:fh
-            close fh
-            homeRunPy edPy.text ("\"" + (pyScript()) + "\" \"" + runDir + "options.json\"") (runDir + "py.txt")
-            local ok = false
-            if doesFileExist (runDir + "done.txt") do ok = ((trimRight (homeReadText (runDir + "done.txt"))) == "ok")
-            ok
-        )
-        fn lastLog =
-        (
-            local t = homeReadText (runDir + "log.txt")
-            if t == "" do t = homeReadText (runDir + "py.txt")
-            t
-        )
-        fn refreshList = (lbFiles.items = for f in files collect (filenameFromPath f))
+    -- ===================== user interface: one floater, collapsible + scrollable rollouts =====================
+    rollout rolHOMEImp "Import" width:410
+    (
+        button btnGo "IMPORT" width:390 height:30
+        edittext edLog "" height:64 readOnly:true width:390
 
-        on btnPy pressed do
-        (
-            local p = getOpenFileName caption:"python.exe (Python 3.8+)" types:"python.exe|python.exe|All (*.*)|*.*"
-            if p != undefined do (edPy.text = p; setINISetting HOMEImp_Ini "main" "python" p)
-        )
-        on edPy entered txt do setINISetting HOMEImp_Ini "main" "python" txt
-        on btnChk pressed do
-        (
-            prepRun()
-            homeRunPy edPy.text ("\"" + (pyScript()) + "\" --check") (runDir + "py.txt")
-            local t = homeReadText (runDir + "py.txt")
-            if t == "" do t = "No output - check the Python path (use the full path to python.exe)."
-            edLog.text = t
-        )
-        on btnInst pressed do
-        (
-            prepRun()
-            edLog.text = "Installing UnityPy + numpy ... (can take a minute; Max waits)"
-            homeRunPy edPy.text "-m pip install --upgrade UnityPy numpy" (runDir + "py.txt")
-            edLog.text = homeReadText (runDir + "py.txt")
-        )
-        on btnAdd pressed do
-        (
-            for f in (homePickFiles()) do appendIfUnique files f
-            refreshList()
-            if edTex.text == "" and files.count > 0 do edTex.text = (getFilenamePath files[1]) + "textures"
-        )
-        on btnRem pressed do (if lbFiles.selection > 0 do (deleteItem files lbFiles.selection; refreshList()))
-        on btnClr pressed do (files = #(); refreshList())
-        on btnDep pressed do (local p = getSavePath caption:"Folder with dependency bundles"; if p != undefined do edDep.text = p)
-        on btnTex pressed do (local p = getSavePath caption:"Texture output folder"; if p != undefined do edTex.text = p)
-        on btnScan pressed do
-        (
-            if files.count == 0 then messageBox "Add at least one .unity3d file first." title:"HOME Importer"
-            else
-            (
-                edLog.text = "Scanning ..."
-                if runConverter "scan" then
-                (
-                    clipNames = #()
-                    local items = #("(none)", "[All clips, one after another]")
-                    local txt = homeReadText (runDir + "clips.txt")
-                    for ln in (filterString txt "\r\n") do
-                    (
-                        local p = filterString ln "|"
-                        if p.count >= 3 do
-                        (
-                            append clipNames p[1]
-                            append items (p[1] + "  (" + p[2] + "s @" + p[3] + "fps)")
-                        )
-                    )
-                    ddClip.items = items
-                    ddClip.selection = (if clipNames.count > 0 then 3 else 1)
-                    chkAnim.checked = (clipNames.count > 0)
-                    edLog.text = (clipNames.count as string) + " clip(s) found."
-                )
-                else edLog.text = lastLog()
-            )
-        )
         on btnGo pressed do
         (
-            if files.count == 0 then messageBox "Add at least one .unity3d file first." title:"HOME Importer"
+            if homeFiles.count == 0 then messageBox "Add at least one .unity3d file first." title:"HOME Importer"
             else
             (
-                edLog.text = "Converting bundles ... (Max waits for Python)"
-                if runConverter "convert" then
+                rolHOMEImp.edLog.text = "Converting bundles ... (Max waits for Python)"
+                if homeRunConv "convert" then
                 (
-                    local rep = lastLog()
-                    if doesFileExist (runDir + "scene.hsc") then
+                    local rep = homeLastLog()
+                    if doesFileExist (homeRunDir + "scene.hsc") then
                     (
-                        edLog.text = rep + "\r\nBuilding scene ..."
+                        rolHOMEImp.edLog.text = rep + "\r\nBuilding scene ..."
                         local res = ""
-                        try (res = homeBuildScene (runDir + "scene.hsc") ddBone.selection spnSmooth.value chkSkin.checked ddNrm.selection)
+                        homeBoneYellow = rolHOMEOpt.chkYellow.checked
+                        try (res = homeBuildScene (homeRunDir + "scene.hsc") rolHOMEOpt.ddBone.selection rolHOMEOpt.spnSmooth.value rolHOMEOpt.chkSkin.checked rolHOMEOpt.ddNrm.selection)
                         catch (res = "Build error: " + (getCurrentException()))
                         max create mode
                         try (max zoomext sel all) catch ()
                         completeRedraw()
-                        edLog.text = res + "\r\n\r\n" + rep
+                        rolHOMEImp.edLog.text = res + "\r\n\r\n" + rep
                         try (destroyDialog rolHOMELog) catch ()
                         createDialog rolHOMELog 660 440
                         rolHOMELog.edRep.text = res + "\r\n\r\n" + rep
                         format "%\n" res
-                        local lf = createFile (runDir + "build_log.txt")
+                        local lf = createFile (homeRunDir + "build_log.txt")
                         format "%\r\n\r\n%" res rep to:lf
                         close lf
                     )
-                    else edLog.text = rep + "\r\nNo scene was produced (nothing to import in these bundles?)."
+                    else rolHOMEImp.edLog.text = rep + "\r\nNo scene was produced (nothing to import in these bundles?)."
                 )
-                else edLog.text = lastLog()
+                else rolHOMEImp.edLog.text = homeLastLog()
             )
         )
-        on rolHOMEImp open do
+    )
+
+    rollout rolHOMEPy "0. Python 3 (outside Max, needs UnityPy)" width:410
+    (
+        edittext edPy "" fieldWidth:260 across:3
+        button btnPy "..." width:28
+        button btnChk "Test" width:50
+        button btnInst "Install UnityPy" width:120 align:#left
+
+        on btnPy pressed do
         (
-            spnScale.value = 100.0
+            local p = getOpenFileName caption:"python.exe (Python 3.8+)" types:"python.exe|python.exe|All (*.*)|*.*"
+            if p != undefined do (rolHOMEPy.edPy.text = p; setINISetting HOMEImp_Ini "main" "python" p)
+        )
+        on edPy entered txt do setINISetting HOMEImp_Ini "main" "python" txt
+        on btnChk pressed do
+        (
+            homePrepRun()
+            homeRunPy rolHOMEPy.edPy.text ("\"" + (homePyScript()) + "\" --check") (homeRunDir + "py.txt")
+            local t = homeReadText (homeRunDir + "py.txt")
+            if t == "" do t = "No output - check the Python path (use the full path to python.exe)."
+            rolHOMEImp.edLog.text = t
+        )
+        on btnInst pressed do
+        (
+            homePrepRun()
+            rolHOMEImp.edLog.text = "Installing UnityPy + numpy ... (can take a minute; Max waits)"
+            homeRunPy rolHOMEPy.edPy.text "-m pip install --upgrade UnityPy numpy" (homeRunDir + "py.txt")
+            rolHOMEImp.edLog.text = homeReadText (homeRunDir + "py.txt")
+        )
+        on rolHOMEPy open do
+        (
             local p = getINISetting HOMEImp_Ini "main" "python"
             if p == "" do p = "python"
             edPy.text = p
         )
     )
-    createDialog rolHOMEImp
+
+    rollout rolHOMEBun "1. Bundles" width:410
+    (
+        listbox lbFiles "" height:6
+        button btnAdd "Add..." width:80 across:3
+        button btnRem "Remove" width:80
+        button btnClr "Clear" width:80
+        label lblDep "Dependency folder (mesh/texture bundles, optional):" align:#left
+        edittext edDep "" fieldWidth:300 across:2
+        button btnDep "..." width:30
+
+        on btnAdd pressed do
+        (
+            for f in (homePickFiles()) do appendIfUnique homeFiles f
+            homeRefreshList()
+            if rolHOMETex.edTex.text == "" and homeFiles.count > 0 do rolHOMETex.edTex.text = (getFilenamePath homeFiles[1]) + "textures"
+        )
+        on btnRem pressed do (if rolHOMEBun.lbFiles.selection > 0 do (deleteItem homeFiles rolHOMEBun.lbFiles.selection; homeRefreshList()))
+        on btnClr pressed do (homeFiles = #(); homeRefreshList())
+        on btnDep pressed do (local p = getSavePath caption:"Folder with dependency bundles"; if p != undefined do rolHOMEBun.edDep.text = p)
+    )
+
+    rollout rolHOMEOpt "2-3. Import options and scale" width:410
+    (
+        checkbox chkMesh "Meshes" checked:true across:3
+        checkbox chkSkel "Skeleton" checked:true
+        checkbox chkSkin "Skin weights" checked:true
+        checkbox chkMat  "Materials" checked:true across:2
+        checkbox chkVC   "Vertex colors" checked:true
+        dropdownlist ddUV "UV layers:" items:#("Split - one map channel per layer", "Merge - one channel (layer per material)") width:260 align:#left selection:2
+        dropdownlist ddSplit "Split object by:" items:#("None (one object per mesh)", "Material", "Triangle set (submesh)") width:260 align:#left
+        dropdownlist ddNrm "Normals:" items:#("Auto-smooth by angle", "Mesh normals - split edges only (robust)", "Mesh normals - exact, Edit Normals modifier") width:300 align:#left selection:3
+        spinner spnSmooth "Auto-smooth angle (mode 1):" range:[0,180,45] type:#float fieldWidth:45 align:#left
+        dropdownlist ddBone "Bone display:" items:#("Max Bones", "Point helpers (axis tripod)") width:200 align:#left across:2
+        checkbox chkYellow "Yellow bones" checked:false offset:[0,20]
+        checkbox chkNodeBones "Root + UV-animation nodes (CusAnimMat_*) as bones" checked:true
+        spinner spnScale "Scale:" range:[0.0001,1000000,100.0] type:#float fieldWidth:70 align:#left
+        label lblScale "Unity unit = 1 m.  100 = cm,  1000 = mm,  39.37 = inches" align:#left
+        on rolHOMEOpt open do (spnScale.value = 100.0)
+    )
+
+    rollout rolHOMETex "4. Textures" width:410
+    (
+        checkbox chkTex "Extract textures to folder" checked:true
+        edittext edTex "" fieldWidth:300 across:2
+        button btnTex "..." width:30
+        checkbox chkAllTex "Extract every texture found in the loaded bundles" checked:true
+        dropdownlist ddFmt "Format:" items:#("png", "tga") width:100 align:#left
+        checkbox chkST "Apply Unity tiling/offset to bitmaps (shader-specific)" checked:false
+        checkbox chkNoSI "Disable self-illumination (diffuse texture only)" checked:false
+        checkbox chkFix "Fix half textures (bake mirroring: Body + Eye)" checked:false
+        checkbox chkMerge "Merge eye layers into one texture" checked:false
+        spinner spnEyeU "Eye UV shift (U, 0 = off):" range:[-4,4,0] type:#float scale:0.05 fieldWidth:60 align:#left
+
+        on btnTex pressed do (local p = getSavePath caption:"Texture output folder"; if p != undefined do rolHOMETex.edTex.text = p)
+    )
+
+    rollout rolHOMEAnim "5. Animation" width:410
+    (
+        checkbox chkAnim "Import animation" checked:false
+        dropdownlist ddClip "Clip:" items:#("(press Scan)") width:300 align:#left
+        button btnScan "Scan clips in loaded bundles" width:200
+
+        on btnScan pressed do
+        (
+            if homeFiles.count == 0 then messageBox "Add at least one .unity3d file first." title:"HOME Importer"
+            else
+            (
+                rolHOMEImp.edLog.text = "Scanning ..."
+                if homeRunConv "scan" then
+                (
+                    homeClipNames = #()
+                    local items = #("(none)", "[All clips, one after another]")
+                    local txt = homeReadText (homeRunDir + "clips.txt")
+                    for ln in (filterString txt "\r\n") do
+                    (
+                        local p = filterString ln "|"
+                        if p.count >= 3 do
+                        (
+                            append homeClipNames p[1]
+                            append items (p[1] + "  (" + p[2] + "s @" + p[3] + "fps)")
+                        )
+                    )
+                    rolHOMEAnim.ddClip.items = items
+                    rolHOMEAnim.ddClip.selection = (if homeClipNames.count > 0 then 3 else 1)
+                    rolHOMEAnim.chkAnim.checked = (homeClipNames.count > 0)
+                    rolHOMEImp.edLog.text = (homeClipNames.count as string) + " clip(s) found."
+                )
+                else rolHOMEImp.edLog.text = homeLastLog()
+            )
+        )
+    )
+
+    rolHOMEFloater = newRolloutFloater "Pokemon HOME .unity3d Importer" 430 760 60 30
+    addRollout rolHOMEImp rolHOMEFloater
+    addRollout rolHOMEPy rolHOMEFloater
+    addRollout rolHOMEBun rolHOMEFloater
+    addRollout rolHOMEOpt rolHOMEFloater
+    addRollout rolHOMETex rolHOMEFloater
+    addRollout rolHOMEAnim rolHOMEFloater
+    -- the Python path is remembered, so once it is set that section starts collapsed
+    if (getINISetting HOMEImp_Ini "main" "python") != "" do (try (rolHOMEPy.open = false) catch ())
 )

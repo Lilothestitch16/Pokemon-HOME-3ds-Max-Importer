@@ -12,7 +12,7 @@ options.json keys: mode ("convert"|"scan"), out_dir, files[], dep_dirs[], scale,
 import_meshes/skeleton/skin/materials/anims, anim_choice, uv_mode (split|merge),
 split_mode (none|material|submesh), vcolors, use_normals, bone_style,
 extract_textures, tex_dir, tex_fmt, all_textures,
-fix_textures (bool), fix_uv (bool, default true), merge_eye_layers (bool), fix_eye_uv_shift (float, default 0.25), fix_tex_pattern (regex),
+fix_textures (bool), fix_uv (bool, default true), merge_eye_layers (bool), fix_eye_uv_shift (float, default 0), no_self_illum (bool: no emission / self-illumination map), fix_tex_pattern (regex),
 nodes_as_bones (bool, default true: root + CusAnim* nodes become bones; needs import_skeleton).
 
 Output (out_dir): scene.hsc (binary, little endian), log.txt, clips.txt (scan),
@@ -366,13 +366,13 @@ def decode_mesh(obj):
 # Texture fixing: HOME stores Body*/Eye* colour + emission textures as half-width
 # images that the game mirrors at runtime.  "Fix" bakes that mirroring into a normal
 # full image:
-#   Body*_col, Body*_emi : [ orig | flipped orig ]   (width x2, same as the shader's scale-2 mirror
+#   Body*_col, Body*_emi, Body*_lyc : [ orig | flipped orig ]   (width x2, same as the shader's scale-2 mirror
 #   wrap, so the bitmaps need U/V offset 0 and U tiling = scale/2).
 #   Eye*_col atlas       : column 0 -> [flip, orig], column 1 -> [orig, flip]  (width x2).  This layout is
-#   the mirrored strip rotated by one cell, so the EYE MESH UVs are shifted by fix_eye_uv_shift (+0.25)
+#   the mirrored strip rotated by one cell, so the EYE MESH UVs are shifted by fix_eye_uv_shift (default 0 = off)
 #   in U; bitmaps always keep offset 0.
-DEFAULT_FIX_PATTERN = r"(?:Body|Eye)[A-Za-z0-9]*_(?:col|emi)$"
-FIX_CFG = {"eye_uv_u": 0.25, "fix": False, "fix_uv": True, "merge": False,
+DEFAULT_FIX_PATTERN = r"(?:Body[A-Za-z0-9]*_(?:col|emi|lyc)|Eye[A-Za-z0-9]*_(?:col|emi))$"
+FIX_CFG = {"no_selfillum": False, "eye_uv_u": 0.0, "fix": False, "fix_uv": True, "merge": False,
            "pattern": re.compile(DEFAULT_FIX_PATTERN, re.I)}
 FIXED_WIDE = set()      # normalised paths of body-type textures whose width was doubled
 FIXED_EYE = set()       # same for eye atlases (kept separate for logging only)
@@ -801,7 +801,7 @@ def material_record(raw, uv_mode, apply_st=False):
         return (fwd(info["file"]), sc_[0], sc_[1], of_[0], of_[1], ch)
     rec = {"name": raw["name"], "two": 1 if fl.get("_CullMode", 2.0) == 0.0 else 0,
            "color": col.get("_Color") if not base else None,
-           "blocks": [blk(base, True), blk("_L1Col0Tex" if base else None, False), blk("_EmissionMaskTex", True)]}
+           "blocks": [blk(base, True), blk("_L1Col0Tex" if base else None, False), None if FIX_CFG["no_selfillum"] else blk("_EmissionMaskTex", True)]}
     return rec
 
 
@@ -924,7 +924,8 @@ def convert(opts):
     FIX_CFG["fix_uv"] = bool(opts.get("fix_uv", True))
     # fixing the textures always bakes the iris layer too, so an eye material is one bitmap (offset 0, tiling 1)
     FIX_CFG["merge"] = bool(opts.get("merge_eye_layers", False)) or FIX_CFG["fix"]
-    FIX_CFG["eye_uv_u"] = float(opts.get("fix_eye_uv_shift", 0.25))
+    FIX_CFG["eye_uv_u"] = float(opts.get("fix_eye_uv_shift", 0.0))
+    FIX_CFG["no_selfillum"] = bool(opts.get("no_self_illum", False))
     try:
         FIX_CFG["pattern"] = re.compile(opts.get("fix_tex_pattern") or DEFAULT_FIX_PATTERN, re.I)
     except re.error:
