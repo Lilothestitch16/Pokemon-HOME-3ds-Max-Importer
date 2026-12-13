@@ -12,7 +12,8 @@ options.json keys: mode ("convert"|"scan"), out_dir, files[], dep_dirs[], scale,
 import_meshes/skeleton/skin/materials/anims, anim_choice, uv_mode (split|merge),
 split_mode (none|material|submesh), vcolors, use_normals, bone_style,
 extract_textures, tex_dir, tex_fmt, all_textures,
-fix_textures (bool), fix_uv (bool, default true), merge_eye_layers (bool), fix_eye_uv_shift (float, default 0), no_self_illum (bool: no emission / self-illumination map), fix_tex_pattern (regex),
+fix_textures (bool), fix_uv (bool, default true), merge_eye_layers (bool), fix_eye_uv_shift (float, default 0), fix_no_flip (comma-separated name parts that are never flipped), fix_skip_symmetric (bool, default true),
+no_self_illum (bool: no emission / self-illumination map), fix_tex_pattern (regex),
 nodes_as_bones (bool, default true: root + CusAnim* nodes become bones; needs import_skeleton).
 
 Output (out_dir): scene.hsc (binary, little endian), log.txt, clips.txt (scan),
@@ -372,7 +373,7 @@ def decode_mesh(obj):
 #   the mirrored strip rotated by one cell, so the EYE MESH UVs are shifted by fix_eye_uv_shift (default 0 = off)
 #   in U; bitmaps always keep offset 0.
 DEFAULT_FIX_PATTERN = r"(?:Body[A-Za-z0-9]*_(?:col|emi|lyc)|Eye[A-Za-z0-9]*_(?:col|emi))$"
-FIX_CFG = {"no_selfillum": False, "eye_uv_u": 0.0, "fix": False, "fix_uv": True, "merge": False,
+FIX_CFG = {"no_flip": [], "skip_sym": True, "no_selfillum": False, "eye_uv_u": 0.0, "fix": False, "fix_uv": True, "merge": False,
            "pattern": re.compile(DEFAULT_FIX_PATTERN, re.I)}
 FIXED_WIDE = set()      # normalised paths of body-type textures whose width was doubled
 FIXED_EYE = set()       # same for eye atlases (kept separate for logging only)
@@ -404,20 +405,41 @@ def fix_half_texture(img, is_eye=False):
     return Image.fromarray(np.ascontiguousarray(out), "RGBA")
 
 
+def lr_asymmetry(img):
+    """Mean left/right difference of a texture (premultiplied colour, alpha); ~0 for symmetric images."""
+    a = np.asarray(img.convert("RGBA")).astype(float)
+    pm = a[..., :3] * a[..., 3:4] / 255.0
+    return float(np.abs(pm - pm[:, ::-1]).mean()), float(np.abs(a[..., 3] - a[:, ::-1, 3]).mean())
+
+
+def flip_skip_reason(name, img):
+    """Why this texture should NOT be flipped/widened (None = flip it)."""
+    low = (name or "").lower()
+    for tok in FIX_CFG["no_flip"]:
+        if tok and tok in low:
+            return 'name contains "%s"' % tok
+    if FIX_CFG["skip_sym"]:
+        c, a = lr_asymmetry(img)
+        if c < 1.5 and a < 1.0:
+            return "already left/right symmetric (%.2f)" % c
+    return None
+
+
 def merge_eye_layers(base_path, l1_path, fmt):
     """Bake the iris layer into the eye atlas.  The material tiles the (small) iris texture once per
     atlas cell (Unity scale 4x4, -4 on the left eye), so every eye cell gets one iris: mirrored for
     atlas column 0 (left-eye shapes), unmirrored for column 1; the eye colour texture is composited
     over it.  Done on the ORIGINAL half atlas, then (if enabled) the same mirror fix is applied.
     Writes <base>_merged.<fmt>, returns its path (None if it cannot be done)."""
-    key = (_norm(base_path), _norm(l1_path), FIX_CFG["fix"])
+    key = (_norm(base_path), _norm(l1_path), FIX_CFG["fix"], _norm(base_path) in FIXED_EYE)
     if key in _MERGE_CACHE:
         return _MERGE_CACHE[key]
     out_path = None
     try:
         from PIL import Image
         src = base_path
-        if FIX_CFG["fix"]:                           # use the unfixed atlas
+        do_fix = FIX_CFG["fix"] and _norm(base_path) in FIXED_EYE      # atlas was widened (not skipped)
+        if do_fix:                                   # use the unfixed atlas
             cand = os.path.join(os.path.dirname(base_path), "original", os.path.basename(base_path))
             if os.path.exists(cand):
                 src = cand
@@ -434,12 +456,12 @@ def merge_eye_layers(base_path, l1_path, fmt):
                     under.paste(flipped if c % 2 == 0 else iris, (c * iw, r * ih))
             res = Image.alpha_composite(under, a)
             kind = ""
-            if FIX_CFG["fix"]:
+            if do_fix:
                 res = fix_half_texture(res, True)
                 kind = " + mirror fix"
             out_path = os.path.splitext(base_path)[0] + "_merged." + fmt
             res.save(out_path)
-            if FIX_CFG["fix"]:
+            if do_fix:
                 FIXED_EYE.add(_norm(out_path))
             log("Merged eye layers%s: %s + %s -> %s" % (kind, os.path.basename(base_path), os.path.basename(l1_path), os.path.basename(out_path)))
     except Exception as e:
@@ -460,7 +482,12 @@ def export_texture(scene, obj, out_dir, fmt):
         os.makedirs(out_dir, exist_ok=True)
         img = t.image
         kind = None
+        reason = None
         if FIX_CFG["fix"] and FIX_CFG["pattern"].search(t.m_Name or ""):
+            reason = flip_skip_reason(t.m_Name, img)
+            if reason:
+                log("Not flipped %s: %s" % (t.m_Name, reason))
+        if FIX_CFG["fix"] and FIX_CFG["pattern"].search(t.m_Name or "") and not reason:
             try:
                 kind = "eye" if is_eye_name(t.m_Name) else "body"
                 orig_dir = os.path.join(out_dir, "original")
@@ -926,6 +953,8 @@ def convert(opts):
     FIX_CFG["merge"] = bool(opts.get("merge_eye_layers", False)) or FIX_CFG["fix"]
     FIX_CFG["eye_uv_u"] = float(opts.get("fix_eye_uv_shift", 0.0))
     FIX_CFG["no_selfillum"] = bool(opts.get("no_self_illum", False))
+    FIX_CFG["no_flip"] = [x.strip().lower() for x in str(opts.get("fix_no_flip", "")).split(",") if x.strip()]
+    FIX_CFG["skip_sym"] = bool(opts.get("fix_skip_symmetric", True))
     try:
         FIX_CFG["pattern"] = re.compile(opts.get("fix_tex_pattern") or DEFAULT_FIX_PATTERN, re.I)
     except re.error:

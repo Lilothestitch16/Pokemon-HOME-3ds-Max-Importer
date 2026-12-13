@@ -642,6 +642,8 @@
         o += "\"all_textures\":" + (homeJB rolHOMETex.chkAllTex.checked) + ","
         o += "\"no_self_illum\":" + (homeJB rolHOMETex.chkNoSI.checked) + ","
         o += "\"fix_textures\":" + (homeJB rolHOMETex.chkFix.checked) + ","
+        o += "\"fix_skip_symmetric\":" + (homeJB rolHOMETex.chkSym.checked) + ","
+        o += "\"fix_no_flip\":" + (homeJ rolHOMETex.edNoFlip.text) + ","
         o += "\"fix_eye_uv_shift\":" + (rolHOMETex.spnEyeU.value as string) + ","
         o += "\"merge_eye_layers\":" + (homeJB rolHOMETex.chkMerge.checked) + ","
         o += "\"tex_fmt\":" + (homeJ rolHOMETex.ddFmt.selected)
@@ -804,6 +806,8 @@
         checkbox chkNoSI "Disable self-illumination (diffuse texture only)" checked:false
         checkbox chkFix "Fix half textures (bake mirroring: Body + Eye)" checked:false
         checkbox chkMerge "Merge eye layers into one texture" checked:false
+        checkbox chkSym "Skip textures that are already left/right symmetric" checked:true
+        edittext edNoFlip "Never flip (name contains, comma separated):" fieldWidth:230 labelOnTop:true text:""
         spinner spnEyeU "Eye UV shift (U, 0 = off):" range:[-4,4,0] type:#float scale:0.05 fieldWidth:60 align:#left
 
         on btnTex pressed do (local p = getSavePath caption:"Texture output folder"; if p != undefined do rolHOMETex.edTex.text = p)
