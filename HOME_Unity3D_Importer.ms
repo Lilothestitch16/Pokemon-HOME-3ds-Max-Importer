@@ -24,6 +24,7 @@
     global homeBuildOpts, homePrepRun, homeRunConv, homeLastLog, homePyScript, homeRefreshList
     global homeFiles = #(), homeClipNames = #(), homeRunDir = (getDir #temp) + "\\HOME_Importer_run\\"
     global homeBoneYellow = false
+    global homeOpacityMap = false
     try (closeRolloutFloater rolHOMEFloater) catch ()
     try (destroyDialog rolHOMEImp) catch ()
 
@@ -354,6 +355,19 @@
                     if b1 != undefined do
                     (
                         mt.diffuseMap = b1
+                        if homeOpacityMap == true do
+                        (
+                            -- the diffuse texture's alpha channel drives Opacity (separate bitmap instance, alpha output)
+                            try
+                            (
+                                local bo = homeMkBmp blks[1]
+                                if bo != undefined do
+                                (
+                                    bo.monoOutput = 1
+                                    mt.opacityMap = bo
+                                )
+                            ) catch ()
+                        )
                         if blks[2] != undefined do
                         (
                             local b2 = homeMkBmp blks[2]
@@ -698,6 +712,7 @@
                         rolHOMEImp.edLog.text = rep + "\r\nBuilding scene ..."
                         local res = ""
                         homeBoneYellow = rolHOMEOpt.chkYellow.checked
+                        homeOpacityMap = rolHOMETex.chkOpac.checked
                         try (res = homeBuildScene (homeRunDir + "scene.hsc") rolHOMEOpt.ddBone.selection rolHOMEOpt.spnSmooth.value rolHOMEOpt.chkSkin.checked rolHOMEOpt.ddNrm.selection)
                         catch (res = "Build error: " + (getCurrentException()))
                         max create mode
@@ -804,6 +819,7 @@
         dropdownlist ddFmt "Format:" items:#("png", "tga") width:100 align:#left
         checkbox chkST "Apply Unity tiling/offset to bitmaps (shader-specific)" checked:false
         checkbox chkNoSI "Disable self-illumination (diffuse texture only)" checked:false
+        checkbox chkOpac "Use diffuse texture alpha as Opacity map" checked:false
         checkbox chkFix "Fix half textures (bake mirroring: Body + Eye)" checked:false
         checkbox chkMerge "Merge eye layers into one texture" checked:false
         checkbox chkSym "Skip textures that are already left/right symmetric" checked:true
