@@ -638,6 +638,7 @@
         o += "\"out_dir\":" + (homeJ homeRunDir) + ","
         o += "\"files\":" + (homeJList homeFiles) + ","
         o += "\"dep_dirs\":" + (homeJList deps) + ","
+        o += "\"bone_width_pct\":" + (rolHOMEOpt.spnBoneW.value as string) + ","
         o += "\"scale\":" + (rolHOMEOpt.spnScale.value as string) + ","
         o += "\"import_meshes\":" + (homeJB rolHOMEOpt.chkMesh.checked) + ","
         o += "\"import_skeleton\":" + (homeJB rolHOMEOpt.chkSkel.checked) + ","
@@ -803,11 +804,14 @@
         dropdownlist ddNrm "Normals:" items:#("Auto-smooth by angle", "Mesh normals - split edges only (robust)", "Mesh normals - exact, Edit Normals modifier") width:300 align:#left selection:3
         spinner spnSmooth "Auto-smooth angle (mode 1):" range:[0,180,45] type:#float fieldWidth:45 align:#left
         dropdownlist ddBone "Bone display:" items:#("Max Bones", "Point helpers (axis tripod)") width:200 align:#left across:2
-        checkbox chkYellow "Yellow bones" checked:false offset:[0,20]
+        checkbox chkYellow "Yellow bones (wider)" checked:false offset:[0,20]
+        spinner spnBoneW "Bone width (% of length):" range:[1,200,25] type:#float fieldWidth:50 align:#left
         checkbox chkNodeBones "Root + UV-animation nodes (CusAnimMat_*) as bones" checked:true
         spinner spnScale "Scale:" range:[0.0001,1000000,100.0] type:#float fieldWidth:70 align:#left
         label lblScale "Unity unit = 1 m.  100 = cm,  1000 = mm,  39.37 = inches" align:#left
         on rolHOMEOpt open do (spnScale.value = 100.0)
+        -- Yellow bones also uses the fatter diamond-style bones (about 60% of the bone length); untick to go back to 25%
+        on chkYellow changed state do (spnBoneW.value = (if state then 60.0 else 25.0))
     )
 
     rollout rolHOMETex "4. Textures" width:410

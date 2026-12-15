@@ -13,6 +13,7 @@ import_meshes/skeleton/skin/materials/anims, anim_choice, uv_mode (split|merge),
 split_mode (none|material|submesh), vcolors, use_normals, bone_style,
 extract_textures, tex_dir, tex_fmt, all_textures,
 fix_textures (bool), fix_uv (bool, default true), merge_eye_layers (bool), fix_eye_uv_shift (float, default 0), fix_no_flip (comma-separated name parts that are never flipped), fix_skip_symmetric (bool, default true),
+bone_width_pct (float, default 25: bone width as % of bone length),
 no_self_illum (bool: no emission / self-illumination map), fix_tex_pattern (regex),
 nodes_as_bones (bool, default true: root + CusAnim* nodes become bones; needs import_skeleton).
 
@@ -946,6 +947,7 @@ def convert(opts):
         log("UnityPy is not installed (pip install UnityPy numpy).")
         return False
     scale = float(opts.get("scale", 1.0))
+    bone_w = max(0.01, float(opts.get("bone_width_pct", 25.0)) / 100.0)   # bone width as a fraction of its length
     fmt = opts.get("tex_fmt", "png")
     FIX_CFG["fix"] = bool(opts.get("fix_textures", False))
     FIX_CFG["fix_uv"] = bool(opts.get("fix_uv", True))
@@ -1021,7 +1023,7 @@ def convert(opts):
             while par is not None and par not in idx_of:
                 par = par.parent
             length = max(float(np.linalg.norm(nd.children[0].local_max[:3, 3])) if nd.children else 0.0, 0.04 * scale)
-            width = min(max(length * 0.25, 0.01 * scale), 0.08 * scale)
+            width = min(max(length * bone_w, 0.01 * scale), 0.08 * scale)
             rec = {"name": uniq(nd.name, used), "parent": idx_of[par] if par is not None else -1,
                    "kind": {"root": 0, "bone": 1, "helper": 2}[nd.kind], "len": length, "wid": width, "m": mat12(nd.world_max)}
             idx_of[nd] = len(node_recs)
